@@ -1,0 +1,331 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Canine Crew – Isometric Salon v0.2 (Animated Tasks + Dialogue + Sounds)</title>
+<style>
+  :root {
+    --bg:#f6f3ef; --ink:#111827; --card:#ffffff;
+    --blue:#3b82f6; --green:#10b981; --gold:#f59e0b; --muted:#6b7280; --red:#ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .app { width:min(520px,100vw); height:100vh; max-height:940px; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  header { display:flex; justify-content:space-between; align-items:center; background:var(--card);
+    padding:10px 12px; border-radius:16px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+  header .meter { font-size:14px; color:var(--muted); }
+  .board { position:relative; flex:1; display:flex; align-items:center; justify-content:center; background:#fbfbfe; border-radius:12px; border:2px dashed #e5e7eb; overflow:hidden; }
+  .iso { position:relative; width:360px; height:420px; transform: rotateX(58deg) rotateZ(45deg); transform-style: preserve-3d; }
+  .tile {
+    position:absolute; width:36px; height:36px; background:#e2e8f0; border:1px solid #cbd5e1;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.8), inset 0 -2px 0 rgba(0,0,0,.05);
+    transition: background .15s; border-radius:4px;
+  }
+  .tile.walkable { background:#e8f3ff; }
+  .tile.block { background:#d1d5db; }
+  .actor, .obj {
+    position:absolute; width:36px; height:36px; display:grid; place-items:center; font-size:22px;
+    transform: translateZ(10px);
+    filter: drop-shadow(0 4px 6px rgba(0,0,0,.25));
+    transition: transform .12s linear;
+  }
+  .actor.walk { animation: bob .24s ease-in-out infinite; }
+  @keyframes bob { 0%{transform:translateZ(10px) translateY(0)} 50%{transform:translateZ(10px) translateY(-2px)} 100%{transform:translateZ(10px) translateY(0)} }
+  .obj { font-size:20px; }
+  .dock { background:var(--card); border-radius:16px; box-shadow:0 10px 28px rgba(0,0,0,.06); padding:10px; }
+  .dock .title { font-weight:800; }
+  .dock .row { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:8px; }
+  .btn { border:0; border-radius:12px; padding:12px 10px; font-weight:800; background:var(--blue); color:#fff; cursor:pointer; }
+  .btn.secondary { background:#e5e7eb; color:#111; }
+  .btn.red { background:var(--red); }
+  .status { margin-top:6px; color:var(--muted); }
+  .queue { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .chip { background:#eef2ff; color:#1e40af; border-radius:999px; padding:6px 10px; font-size:12px; font-weight:700; }
+  .hud { position:absolute; left:50%; top:6%; transform:translateX(-50%); background:rgba(255,255,255,.9); border:1px solid #e5e7eb; border-radius:12px; padding:6px 8px; display:none; }
+  .bar { width:220px; height:10px; background:#e5e7eb; border-radius:999px; overflow:hidden; margin-top:6px; }
+  .bar > span { display:block; height:100%; width:0%; background:linear-gradient(90deg, var(--blue), var(--green)); transition: width .12s; }
+  .bubble, .wind, .spark { position:absolute; pointer-events:none; opacity:0; }
+  .bubble { width:10px; height:10px; border-radius:50%; background:rgba(171,225,255,.9); box-shadow:0 0 10px rgba(99,179,237,.6) inset; }
+  .wind { width:18px; height:6px; border-radius:999px; background:rgba(180,220,255,.6); }
+  .spark { width:8px; height:8px; border-radius:50%; background:rgba(245,158,11,.9); box-shadow:0 0 8px rgba(245,158,11,.9); }
+  /* Dialogue popup */
+  .dialogue { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); background:#111; color:#fff; padding:10px 12px; border-radius:12px; font-size:14px; display:none; }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div><b>Canine Crew</b> — Isometric Salon (v0.2)</div>
+      <div class="meter">💰 <span id="cash">0</span> • ⭐ <span id="xp">0</span> • 🕒 <span id="clock">8:00</span></div>
+    </header>
+
+    <div class="board">
+      <div id="iso" class="iso" aria-label="Isometric salon board"></div>
+      <div id="hud" class="hud">
+        <div id="hudText">Working…</div>
+        <div class="bar"><span id="hudBar"></span></div>
+      </div>
+      <div id="dlg" class="dialogue">Robin: Nice work, Madison!</div>
+    </div>
+
+    <div class="dock">
+      <div class="title">Tasks</div>
+      <div class="row">
+        <button class="btn" id="btnGoTub">Go to Tub</button>
+        <button class="btn" id="btnWashDog">Wash Harper</button>
+        <button class="btn" id="btnGoTable">Go to Table</button>
+        <button class="btn" id="btnDryDog">Dry Harper</button>
+        <button class="btn" id="btnGroomDog">Groom Harper</button>
+        <button class="btn" id="btnCheckout">Check Out</button>
+        <button class="btn secondary" id="btnClear">Clear Queue</button>
+        <button class="btn red" id="btnStop">Stop</button>
+      </div>
+      <div class="queue" id="queue"></div>
+      <div class="status" id="status">Tap tiles to move, or queue tasks.</div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // --- Simple audio using WebAudio (no external files) ---
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function beep(freq=880, dur=0.12, type='sine', gain=0.03){
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type=type; o.frequency.value=freq; g.gain.value=gain;
+    o.connect(g).connect(audioCtx.destination); o.start();
+    setTimeout(()=>{ o.stop(); }, dur*1000);
+  }
+  function dryerNoise(ms=1400){
+    const bufferSize = 2 * audioCtx.sampleRate;
+    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) { output[i] = Math.random() * 2 - 1; }
+    const whiteNoise = audioCtx.createBufferSource();
+    whiteNoise.buffer = noiseBuffer;
+    const g=audioCtx.createGain(); g.gain.value=0.02;
+    whiteNoise.connect(g).connect(audioCtx.destination);
+    whiteNoise.start();
+    setTimeout(()=>whiteNoise.stop(), ms);
+  }
+
+  const W=10,H=12,iso=document.getElementById('iso');
+  const cashEl = document.getElementById('cash'), xpEl=document.getElementById('xp'), clockEl=document.getElementById('clock');
+  const statusEl=document.getElementById('status'), queueEl=document.getElementById('queue');
+  const hud=document.getElementById('hud'), hudText=document.getElementById('hudText'), hudBar=document.getElementById('hudBar');
+  const dlg=document.getElementById('dlg');
+  let cash=0,xp=0,timeMin=8*60; // 8:00
+  function fmtTime(m){ const h=Math.floor(m/60), mm=(m%60).toString().padStart(2,'0'); return ((h%12)||12)+":"+mm+(h<12?' AM':' PM'); }
+  function tick(){ timeMin+=1; clockEl.textContent=fmtTime(timeMin); setTimeout(tick, 1200); } tick();
+
+  // grid
+  const grid=[]; for(let y=0;y<H;y++){ grid[y]=[]; for(let x=0;x<W;x++){ grid[y][x]=0; } }
+  for(let x=0;x<W;x++){ grid[0][x]=1; grid[H-1][x]=1;}
+  for(let y=0;y<H;y++){ grid[y][0]=1; grid[y][W-1]=1;}
+
+  const tiles=[];
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      const t=document.createElement('div');
+      t.className='tile '+(grid[y][x]===0?'walkable':'block');
+      t.style.left=(x*36)+'px'; t.style.top=(y*36)+'px';
+      t.dataset.x=x; t.dataset.y=y;
+      iso.appendChild(t);
+      tiles.push(t);
+    }
+  }
+
+  function addObj(x,y,emoji){ const o=document.createElement('div'); o.className='obj'; o.textContent=emoji; pos(o,x,y); iso.appendChild(o); return o; }
+  function pos(el,x,y){ el.style.left=(x*36)+'px'; el.style.top=(y*36)+'px'; }
+  function isWalk(x,y){ return x>=0&&y>=0&&x<W&&y<H&&grid[y][x]===0; }
+
+  // Objects
+  const tub = addObj(2,3,'🛁');
+  const table = addObj(6,6,'✂️');
+  const reception = addObj(8,3,'🛎️');
+  const dog = addObj(2,4,'🐕'); // Harper at tub
+
+  // Actor
+  const actor=document.createElement('div'); actor.className='actor'; actor.textContent='👩‍🦰'; iso.appendChild(actor);
+  let ax=5, ay=9; pos(actor,ax,ay);
+
+  // Pathfinding (BFS)
+  function pathfind(sx,sy,tx,ty){
+    if(!isWalk(tx,ty)) return null;
+    const q=[[sx,sy]], prev={[(sx+','+sy)]:null}, seen={[(sx+','+sy)]:1};
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    while(q.length){
+      const [x,y]=q.shift();
+      if(x===tx && y===ty) break;
+      for(const [dx,dy] of dirs){
+        const nx=x+dx, ny=y+dy, key=nx+','+ny;
+        if(isWalk(nx,ny)&&!seen[key]){ seen[key]=1; prev[key]=[x,y]; q.push([nx,ny]); }
+      }
+    }
+    const key=tx+','+ty; if(!prev.hasOwnProperty(key)) return null;
+    const path=[]; let cur=[tx,ty];
+    while(cur){ path.push(cur); cur=prev[cur[0]+','+cur[1]]; }
+    path.reverse(); path.shift();
+    return path;
+  }
+
+  function moveTo(x,y,cb){
+    const p=pathfind(ax,ay,x,y); if(!p){ setStatus("No path"); return cb&&cb(false); }
+    setStatus("Walking…");
+    actor.classList.add('walk');
+    function step(){
+      if(!p.length){ actor.classList.remove('walk'); setStatus("Arrived."); return cb&&cb(true); }
+      const [nx,ny]=p.shift(); ax=nx; ay=ny; pos(actor,ax,ay); setTimeout(step, 110);
+    } step();
+  }
+
+  function setStatus(msg){ statusEl.textContent=msg; }
+
+  // Tap tile to move
+  tiles.forEach(t=>{
+    t.addEventListener('click', ()=>{
+      const x=+t.dataset.x, y=+t.dataset.y;
+      if(!isWalk(x,y)) return;
+      moveTo(x,y);
+    });
+  });
+
+  // Queue system
+  const queue=[];
+  function addTask(kind,label,data={}){
+    queue.push({kind,label,data});
+    const chip=document.createElement('div'); chip.className='chip'; chip.textContent=label; queueEl.appendChild(chip);
+    if(queue.length===1) runNext();
+  }
+  function clearQueue(){ queue.length=0; queueEl.innerHTML=''; setStatus("Queue cleared."); }
+
+  // HUD helpers
+  function showHUD(text){ hudText.textContent=text; hud.style.display='block'; hudBar.style.width='0%'; }
+  function hideHUD(){ hud.style.display='none'; }
+  function runProgress(ms, onTick, done){
+    showHUD(hudText.textContent);
+    const steps=Math.max(1, Math.floor(ms/80)); let i=0;
+    (function loop(){
+      i++; const p=i/steps; hudBar.style.width=(p*100)+'%'; if(onTick) onTick(p);
+      if(i<steps) setTimeout(loop, 80); else { hideHUD(); done&&done(); }
+    })();
+  }
+  function bubbles(x,y,duration=1200){
+    const start=Date.now();
+    (function spawn(){
+      if(Date.now()-start>duration) return;
+      const b=document.createElement('div'); b.className='bubble';
+      const ox=(Math.random()*24-12), oy=(Math.random()*10-6);
+      b.style.left=(x*36+20+ox)+'px'; b.style.top=(y*36-6+oy)+'px';
+      iso.appendChild(b);
+      b.style.opacity='1';
+      b.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(-18px)',opacity:0}],{duration:700, easing:'ease-out'});
+      setTimeout(()=>b.remove(),700);
+      setTimeout(spawn, 90);
+    })();
+  }
+  function wind(x,y,duration=1200){
+    const start=Date.now();
+    (function spawn(){
+      if(Date.now()-start>duration) return;
+      const w=document.createElement('div'); w.className='wind';
+      const ox=(Math.random()*24-12), oy=(Math.random()*10-6);
+      w.style.left=(x*36+18+ox)+'px'; w.style.top=(y*36-8+oy)+'px';
+      iso.appendChild(w);
+      w.style.opacity='1';
+      w.animate([{transform:'translateX(0)',opacity:.9},{transform:'translateX(16px)',opacity:0}],{duration:600, easing:'ease-out'});
+      setTimeout(()=>w.remove(),600);
+      setTimeout(spawn, 110);
+    })();
+  }
+  function sparks(x,y,duration=1200){
+    const start=Date.now();
+    (function spawn(){
+      if(Date.now()-start>duration) return;
+      const s=document.createElement('div'); s.className='spark';
+      const ox=(Math.random()*24-12), oy=(Math.random()*10-6);
+      s.style.left=(x*36+20+ox)+'px'; s.style.top=(y*36-6+oy)+'px';
+      iso.appendChild(s);
+      s.style.opacity='1';
+      s.animate([{transform:'scale(1)',opacity:1},{transform:'scale(.4)',opacity:0}],{duration:500, easing:'ease-out'});
+      setTimeout(()=>s.remove(),500);
+      setTimeout(spawn, 120);
+    })();
+  }
+
+  function popDialogue(text, ms=1200){
+    dlg.textContent = text;
+    dlg.style.display='block';
+    setTimeout(()=> dlg.style.display='none', ms);
+  }
+
+  function runNext(){
+    if(queue.length===0) return;
+    const task=queue[0]; setStatus("Task: "+task.label);
+    if(task.kind==='goto'){
+      moveTo(task.data.x, task.data.y, ok=>{ if(ok){ queue.shift(); queueEl.removeChild(queueEl.firstChild); runNext(); } });
+    } else if(task.kind==='wash'){
+      moveTo(3,5, ok=>{
+        if(!ok){ failTask(); return; }
+        setStatus("Washing Harper…"); showHUD("Bathing Harper"); bubbles(2,4,1600); dryerNoise(0); // no dryer noise here
+        runProgress(1600, null, ()=>{
+          cash+=20; xp+=1; cashEl.textContent=cash; xpEl.textContent=xp;
+          popDialogue("Robin: Nice lather, Madison!");
+          completeTask();
+        });
+      });
+    } else if(task.kind==='dry'){
+      moveTo(3,5, ok=>{
+        if(!ok){ failTask(); return; }
+        setStatus("Drying Harper…"); showHUD("Drying Harper"); wind(2,4,1600); dryerNoise(1600);
+        runProgress(1600, null, ()=>{
+          cash+=15; xp+=1; cashEl.textContent=cash; xpEl.textContent=xp;
+          popDialogue("Joseph: Fluff-tastic!");
+          completeTask();
+        });
+      });
+    } else if(task.kind==='groom'){
+      moveTo(6,7, ok=>{
+        if(!ok){ failTask(); return; }
+        setStatus("Grooming Harper…"); showHUD("Grooming Harper"); sparks(6,6,1600); beep(1320, .08, 'square', .02);
+        runProgress(1600, null, ()=>{
+          cash+=25; xp+=2; cashEl.textContent=cash; xpEl.textContent=xp;
+          popDialogue("Robin: That outline is perfect.");
+          completeTask();
+        });
+      });
+    } else if(task.kind==='checkout'){
+      moveTo(8,4, ok=>{
+        if(!ok){ failTask(); return; }
+        setStatus("Checking out Miss Loretta…"); showHUD("Check-out");
+        runProgress(1100, null, ()=>{
+          cash+=30; xp+=2; cashEl.textContent=cash; xpEl.textContent=xp; beep(880,.12,'triangle',.04); beep(1175,.12,'triangle',.04);
+          popDialogue("Haley: Cha-ching! Great day!");
+          completeTask();
+        });
+      });
+    }
+    function completeTask(){ queue.shift(); if(queueEl.firstChild) queueEl.removeChild(queueEl.firstChild); setStatus("Task complete ✅"); runNext(); }
+    function failTask(){ setStatus("Task failed"); queue.shift(); if(queueEl.firstChild) queueEl.removeChild(queueEl.firstChild); runNext(); }
+  }
+
+  // Buttons
+  document.getElementById('btnGoTub').addEventListener('click', ()=> addTask('goto','Go to Tub',{x:2,y:3}) );
+  document.getElementById('btnGoTable').addEventListener('click', ()=> addTask('goto','Go to Table',{x:6,y:6}) );
+  document.getElementById('btnCheckout').addEventListener('click', ()=> addTask('checkout','Check Out',{ }) );
+  document.getElementById('btnWashDog').addEventListener('click', ()=> addTask('wash','Wash Harper',{ }) );
+  document.getElementById('btnDryDog').addEventListener('click', ()=> addTask('dry','Dry Harper',{ }) );
+  document.getElementById('btnGroomDog').addEventListener('click', ()=> addTask('groom','Groom Harper',{ }) );
+  document.getElementById('btnClear').addEventListener('click', clearQueue );
+  document.getElementById('btnStop').addEventListener('click', ()=>{ clearQueue(); setStatus("Stopped."); });
+
+  setStatus("Tap tiles to move, or queue tasks.");
+})();</script>
+</body>
+</html>

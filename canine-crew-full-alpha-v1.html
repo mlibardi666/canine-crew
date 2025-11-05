@@ -1,0 +1,389 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Canine Crew – Full Web Alpha v1</title>
+<style>
+  :root {
+    --bg:#f4f1ed; --ink:#0f172a; --card:#ffffff;
+    --blue:#3b82f6; --green:#10b981; --gold:#f59e0b; --muted:#64748b; --red:#ef4444; --pink:#ec4899;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .app { width:min(540px,100vw); height:100vh; max-height:940px; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  header { display:flex; justify-content:space-between; align-items:center; background:var(--card);
+    padding:10px 12px; border-radius:16px; box-shadow:0 6px 24px rgba(0,0,0,.08); }
+  header .meter { font-size:14px; color:var(--muted); }
+  .board { position:relative; flex:1; display:flex; align-items:center; justify-content:center; background:#fbfbfe; border-radius:12px; border:2px dashed #e5e7eb; overflow:hidden; }
+  .iso { position:relative; width:380px; height:460px; transform: rotateX(58deg) rotateZ(45deg); transform-style: preserve-3d; }
+  .tile { position:absolute; width:36px; height:36px; background:#e2e8f0; border:1px solid #cbd5e1;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,.8), inset 0 -2px 0 rgba(0,0,0,.05); border-radius:4px; }
+  .tile.walkable { background:#e8f3ff; }
+  .tile.block { background:#d1d5db; }
+  .actor, .obj {
+    position:absolute; width:36px; height:36px; display:grid; place-items:center; font-size:22px;
+    transform: translateZ(10px);
+    filter: drop-shadow(0 4px 6px rgba(0,0,0,.25));
+    transition: transform .12s linear;
+  }
+  .actor.walk { animation: bob .24s ease-in-out infinite; }
+  @keyframes bob { 0%{transform:translateZ(10px) translateY(0)} 50%{transform:translateZ(10px) translateY(-2px)} 100%{transform:translateZ(10px) translateY(0)} }
+  .obj { font-size:20px; }
+  .dock { background:var(--card); border-radius:16px; box-shadow:0 10px 28px rgba(0,0,0,.06); padding:10px; }
+  .dock .title { font-weight:800; }
+  .dock .row { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-top:8px; }
+  .btn { border:0; border-radius:12px; padding:12px 10px; font-weight:800; background:var(--blue); color:#fff; cursor:pointer; }
+  .btn.secondary { background:#e5e7eb; color:#111; }
+  .btn.red { background:var(--red); }
+  .btn.gold { background:var(--gold); color:#111; }
+  .status { margin-top:6px; color:var(--muted); }
+  .queue { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .chip { background:#eef2ff; color:#1e40af; border-radius:999px; padding:6px 10px; font-size:12px; font-weight:700; }
+  .hud { position:absolute; left:50%; top:6%; transform:translateX(-50%); background:rgba(255,255,255,.92); border:1px solid #e5e7eb; border-radius:12px; padding:6px 8px; display:none; }
+  .bar { width:220px; height:10px; background:#e5e7eb; border-radius:999px; overflow:hidden; margin-top:6px; }
+  .bar > span { display:block; height:100%; width:0%; background:linear-gradient(90deg, var(--blue), var(--green)); transition: width .12s; }
+  .bubble, .wind, .spark, .stink { position:absolute; pointer-events:none; opacity:0; }
+  .bubble { width:10px; height:10px; border-radius:50%; background:rgba(171,225,255,.9); box-shadow:0 0 10px rgba(99,179,237,.6) inset; }
+  .wind { width:18px; height:6px; border-radius:999px; background:rgba(180,220,255,.6); }
+  .spark { width:8px; height:8px; border-radius:50%; background:rgba(245,158,11,.9); box-shadow:0 0 8px rgba(245,158,11,.9); }
+  .stink { width:10px; height:20px; border-radius:999px; background:rgba(16,185,129,.2); }
+  /* Dialogue + Day Summary */
+  .dialogue { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); background:#111; color:#fff; padding:10px 12px; border-radius:12px; font-size:14px; display:none; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; padding:20px; }
+  .card { background:#fff; border-radius:16px; width:min(430px,95vw); box-shadow:0 16px 40px rgba(0,0,0,.35); padding:16px; }
+  .card h2 { margin:0 0 6px 0; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .save { font-size:12px; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div><b>Canine Crew</b> — Full Web Alpha v1</div>
+      <div class="meter">Day <span id="dayNo">1</span> • 💰 <span id="cash">0</span> • ⭐ <span id="xp">0</span> • 🕒 <span id="clock">8:00</span></div>
+    </header>
+
+    <div class="board">
+      <div id="iso" class="iso" aria-label="Isometric salon board"></div>
+      <div id="hud" class="hud">
+        <div id="hudText">Working…</div>
+        <div class="bar"><span id="hudBar"></span></div>
+      </div>
+      <div id="dlg" class="dialogue">Robin: Welcome back!</div>
+    </div>
+
+    <div class="dock">
+      <div class="title">Tasks</div>
+      <div class="row">
+        <button class="btn" id="btnStartDay">Start Day</button>
+        <button class="btn" id="btnQueue1">Queue Client 1</button>
+        <button class="btn" id="btnQueue2">Queue Client 2</button>
+        <button class="btn secondary" id="btnClear">Clear Queue</button>
+        <button class="btn red" id="btnStop">Stop</button>
+        <button class="btn gold" id="btnEndDay">End Day</button>
+      </div>
+      <div class="queue" id="queue"></div>
+      <div class="status" id="status">Tap tiles to move, or press Start Day.</div>
+    </div>
+  </div>
+
+  <!-- Day Summary Modal -->
+  <div id="summary" class="modal">
+    <div class="card">
+      <h2>Day <span id="sumDay">1</span> Summary</h2>
+      <div class="row2">
+        <div>Clients served: <b id="sumClients">0</b></div>
+        <div>Events: <b id="sumEvents">0</b></div>
+        <div>Earnings: <b>$<span id="sumCash">0</span></b></div>
+        <div>XP gained: <b><span id="sumXp">0</span></b></div>
+      </div>
+      <div class="save" id="saveNote">Progress saved locally.</div>
+      <div style="display:flex; gap:8px; margin-top:12px">
+        <button id="btnNextDay" class="btn">Next Day</button>
+        <button id="btnCloseSummary" class="btn secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  // --- Simple audio ---
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function beep(freq=880, dur=0.12, type='sine', gain=0.03){
+    const o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.type=type; o.frequency.value=freq; g.gain.value=gain;
+    o.connect(g).connect(audioCtx.destination); o.start();
+    setTimeout(()=>{ o.stop(); }, dur*1000);
+  }
+  function dryerNoise(ms=1200){
+    const bufferSize = 2 * audioCtx.sampleRate;
+    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) { output[i] = Math.random() * 2 - 1; }
+    const whiteNoise = audioCtx.createBufferSource();
+    whiteNoise.buffer = noiseBuffer;
+    const g=audioCtx.createGain(); g.gain.value=0.02;
+    whiteNoise.connect(g).connect(audioCtx.destination);
+    whiteNoise.start();
+    setTimeout(()=>whiteNoise.stop(), ms);
+  }
+
+  // Save/Load
+  const Save = {
+    load(){
+      try{ const j=JSON.parse(localStorage.getItem('cc_save')||'{}'); return j&&j.v===1?j:{v:1,cash:0,xp:0,day:1}; }
+      catch(e){ return {v:1,cash:0,xp:0,day:1}; }
+    },
+    save(state){ localStorage.setItem('cc_save', JSON.stringify({v:1,cash:state.cash,xp:state.xp,day:state.day})); }
+  };
+
+  const state = Save.load();
+
+  const W=11,H=12,iso=document.getElementById('iso');
+  const cashEl = document.getElementById('cash'), xpEl=document.getElementById('xp'), clockEl=document.getElementById('clock');
+  const dayNoEl=document.getElementById('dayNo');
+  const statusEl=document.getElementById('status'), queueEl=document.getElementById('queue');
+  const hud=document.getElementById('hud'), hudText=document.getElementById('hudText'), hudBar=document.getElementById('hudBar');
+  const dlg=document.getElementById('dlg');
+  const modal=document.getElementById('summary');
+  const sumDay=document.getElementById('sumDay'), sumClients=document.getElementById('sumClients'), sumEvents=document.getElementById('sumEvents'), sumCash=document.getElementById('sumCash'), sumXp=document.getElementById('sumXp');
+
+  cashEl.textContent=state.cash; xpEl.textContent=state.xp; dayNoEl.textContent=state.day;
+  sumDay.textContent=state.day;
+
+  let timeMin=8*60; // 8:00
+  function fmtTime(m){ const h=Math.floor(m/60), mm=(m%60).toString().padStart(2,'0'); return ((h%12)||12)+":"+mm+(h<12?' AM':' PM'); }
+  function tick(){ timeMin+=1; clockEl.textContent=fmtTime(timeMin); setTimeout(tick, 1200); } tick();
+
+  // grid
+  const grid=[]; for(let y=0;y<H;y++){ grid[y]=[]; for(let x=0;x<W;x++){ grid[y][x]=0; } }
+  for(let x=0;x<W;x++){ grid[0][x]=1; grid[H-1][x]=1;}
+  for(let y=0;y<H;y++){ grid[y][0]=1; grid[y][W-1]=1;}
+
+  const tiles=[];
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      const t=document.createElement('div');
+      t.className='tile '+(grid[y][x]===0?'walkable':'block');
+      t.style.left=(x*36)+'px'; t.style.top=(y*36)+'px';
+      t.dataset.x=x; t.dataset.y=y;
+      iso.appendChild(t);
+      tiles.push(t);
+    }
+  }
+
+  function addObj(x,y,emoji){ const o=document.createElement('div'); o.className='obj'; o.textContent=emoji; pos(o,x,y); iso.appendChild(o); return o; }
+  function pos(el,x,y){ el.style.left=(x*36)+'px'; el.style.top=(y*36)+'px'; }
+  function isWalk(x,y){ return x>=0&&y>=0&&x<W&&y<H&&grid[y][x]===0; }
+
+  // Stations/Rooms
+  const tub1 = addObj(2,3,'🛁'), tub2 = addObj(3,3,'🛁');
+  const table1 = addObj(6,6,'✂️'), table2 = addObj(7,6,'✂️');
+  const reception = addObj(9,3,'🛎️');
+  // Dogs (clients)
+  const dog1 = addObj(2,4,'🐕'), dog2 = addObj(3,4,'🐩');
+
+  // Actors (staff)
+  const madison=document.createElement('div'); madison.className='actor'; madison.textContent='👩‍🦰'; iso.appendChild(madison);
+  let mx=5, my=9; pos(madison,mx,my);
+  const joseph=document.createElement('div'); joseph.className='actor'; joseph.textContent='🧔'; iso.appendChild(joseph);
+  let jx=6, jy=9; pos(joseph,jx,jy);
+
+  // Pathfinding (BFS)
+  function pathfind(sx,sy,tx,ty){
+    if(!isWalk(tx,ty)) return null;
+    const q=[[sx,sy]], prev={[(sx+','+sy)]:null}, seen={[(sx+','+sy)]:1};
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    while(q.length){
+      const [x,y]=q.shift();
+      if(x===tx && y===ty) break;
+      for(const [dx,dy] of dirs){
+        const nx=x+dx, ny=y+dy, key=nx+','+ny;
+        if(isWalk(nx,ny)&&!seen[key]){ seen[key]=1; prev[key]=[x,y]; q.push([nx,ny]); }
+      }
+    }
+    const key=tx+','+ty; if(!prev.hasOwnProperty(key)) return null;
+    const path=[]; let cur=[tx,ty];
+    while(cur){ path.push(cur); cur=prev[cur[0]+','+cur[1]]; }
+    path.reverse(); path.shift(); return path;
+  }
+
+  function moveActor(actor, coord, x, y, cb){
+    const p=pathfind(coord.x,coord.y,x,y); if(!p){ setStatus("No path"); return cb&&cb(false); }
+    setStatus("Walking…");
+    actor.classList.add('walk');
+    function step(){
+      if(!p.length){ actor.classList.remove('walk'); setStatus("Arrived."); coord.x=x; coord.y=y; return cb&&cb(true); }
+      const [nx,ny]=p.shift(); coord.x=nx; coord.y=ny; pos(actor,coord.x,coord.y); setTimeout(step, 110);
+    } step();
+  }
+
+  function setStatus(msg){ statusEl.textContent=msg; }
+  function showHUD(text){ hudText.textContent=text; hud.style.display='block'; hudBar.style.width='0%'; }
+  function hideHUD(){ hud.style.display='none'; }
+  function runProgress(ms, onTick, done){
+    showHUD(hudText.textContent);
+    const steps=Math.max(1, Math.floor(ms/80)); let i=0;
+    (function loop(){
+      i++; const p=i/steps; hudBar.style.width=(p*100)+'%'; if(onTick) onTick(p);
+      if(i<steps) setTimeout(loop, 80); else { hideHUD(); done&&done(); }
+    })();
+  }
+
+  function particles(kind, x, y, duration=1200){
+    const start=Date.now();
+    (function spawn(){
+      if(Date.now()-start>duration) return;
+      const el=document.createElement('div'); el.className=kind;
+      const ox=(Math.random()*24-12), oy=(Math.random()*10-6);
+      if(kind==='bubble'){ el.style.width='10px'; el.style.height='10px'; el.style.borderRadius='50%'; el.style.background='rgba(171,225,255,.9)'; el.style.boxShadow='0 0 10px rgba(99,179,237,.6) inset'; }
+      if(kind==='wind'){ el.style.width='18px'; el.style.height='6px'; el.style.borderRadius='999px'; el.style.background='rgba(180,220,255,.6)'; }
+      if(kind==='spark'){ el.style.width='8px'; el.style.height='8px'; el.style.borderRadius='50%'; el.style.background='rgba(245,158,11,.9)'; el.style.boxShadow='0 0 8px rgba(245,158,11,.9)'; }
+      if(kind==='stink'){ el.style.width='8px'; el.style.height='18px'; el.style.borderRadius='999px'; el.style.background='rgba(16,185,129,.25)'; }
+      el.style.left=(x*36+20+ox)+'px'; el.style.top=(y*36-6+oy)+'px';
+      iso.appendChild(el); el.style.opacity='1';
+      let anim;
+      if(kind==='bubble') anim=[{transform:'translateY(0)',opacity:1},{transform:'translateY(-18px)',opacity:0}];
+      if(kind==='wind') anim=[{transform:'translateX(0)',opacity:.9},{transform:'translateX(16px)',opacity:0}];
+      if(kind==='spark') anim=[{transform:'scale(1)',opacity:1},{transform:'scale(.4)',opacity:0}];
+      if(kind==='stink') anim=[{transform:'translateY(0)',opacity:.8},{transform:'translateY(-14px)',opacity:0}];
+      el.animate(anim,{duration:600, easing:'ease-out'});
+      setTimeout(()=>el.remove(),600);
+      setTimeout(spawn, 110);
+    })();
+  }
+
+  function popDialogue(text, ms=1200){
+    dlg.textContent = text;
+    dlg.style.display='block';
+    setTimeout(()=> dlg.style.display='none', ms);
+  }
+
+  // Clients data (2 per day for alpha)
+  function rand(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+  const clientTemplates = [
+    { name:"Harper", emoji:"🐕", station:[2,4], complexity:1.0, owner:"Miss Loretta", compliments:["That outline is perfect!","She looks so pretty!"] },
+    { name:"Baxter", emoji:"🐩", station:[3,4], complexity:1.1, owner:"Mr. Dale", compliments:["He looks brand new!","Such a gentleman cut!"] },
+  ];
+
+  // Queue + Day tracking
+  const queue=[];
+  let clientsServed=0, eventsTriggered=0;
+  function addTask(kind,label,data={}){
+    queue.push({kind,label,data});
+    const chip=document.createElement('div'); chip.className='chip'; chip.textContent=label; queueEl.appendChild(chip);
+    if(queue.length===1) runNext();
+  }
+  function clearQueue(){ queue.length=0; queueEl.innerHTML=''; setStatus("Queue cleared."); }
+
+  // Staff coords
+  const M = {el:madison, pos:{x:mx,y:my}};
+  const J = {el:joseph, pos:{x:jx,y:jy}};
+
+  // Task runners
+  function doClientFlow(client, staff){
+    // Go to tub near client
+    addTask('goto', `(${staff==='M'?'Madison':'Joseph'}) to Tub`, {staff, x:client.station[0]+1, y:client.station[1]+1});
+    addTask('wash', `Wash ${client.name}`, {staff, client});
+    addTask('goto', `(${staff==='M'?'Madison':'Joseph'}) to Table`, {staff, x:6, y:6});
+    addTask('dry', `Dry ${client.name}`, {staff, client});
+    addTask('groom', `Groom ${client.name}`, {staff, client});
+    addTask('checkout', `Check out ${client.owner}`, {staff, client});
+  }
+
+  function move(staff,x,y,cb){
+    const A = staff==='M'?M:J;
+    moveActor(A.el, A.pos, x, y, cb);
+  }
+
+  function pay(cashG,xpG){ state.cash+=cashG; state.xp+=xpG; cashEl.textContent=state.cash; xpEl.textContent=state.xp; }
+
+  function randomEventAt(x,y){
+    // 35% chance of poop/wiggle event during dry or groom
+    if(Math.random()<0.35){
+      eventsTriggered++;
+      const type = Math.random()<0.5?'stink':'wind';
+      particles(type, x, y, 1200);
+      popDialogue(type==='stink' ? "Oh no—poop incident! 🧻" : "Wiggle tornado! Hold steady! 🌀", 1400);
+    }
+  }
+
+  function runNext(){
+    if(queue.length===0) return;
+    const task=queue[0]; setStatus("Task: "+task.label);
+    const staff = task.data.staff || 'M';
+    if(task.kind==='goto'){
+      move(staff, task.data.x, task.data.y, ok=>{ if(ok){ done(); } else fail(); });
+    } else if(task.kind==='wash'){
+      const speed = 1500 * task.data.client.complexity;
+      showHUD("Bathing "+task.data.client.name); particles('bubble', task.data.client.station[0], task.data.client.station[1], speed);
+      runProgress(speed, null, ()=>{ pay(20,1); popDialogue("Robin: Nice lather!"); done(); });
+    } else if(task.kind==='dry'){
+      const speed = 1400 * task.data.client.complexity;
+      showHUD("Drying "+task.data.client.name); particles('wind', 6, 6, speed); dryerNoise(speed);
+      runProgress(speed, null, ()=>{ randomEventAt(6,6); pay(15,1); popDialogue("Joseph: Fluff-tastic!"); done(); });
+    } else if(task.kind==='groom'){
+      const speed = 1700 * task.data.client.complexity;
+      showHUD("Grooming "+task.data.client.name); particles('spark', 6, 6, speed); beep(1320, .08, 'square', .02);
+      runProgress(speed, null, ()=>{ randomEventAt(6,6); pay(30,2); popDialogue(rand(task.data.client.compliments)); done(); });
+    } else if(task.kind==='checkout'){
+      const speed = 1000;
+      showHUD("Checking out "+task.data.client.owner);
+      runProgress(speed, null, ()=>{ clientsServed++; pay(30,1); beep(880,.12,'triangle',.04); beep(1175,.12,'triangle',.04); done(); });
+    }
+
+    function done(){ queue.shift(); if(queueEl.firstChild) queueEl.removeChild(queueEl.firstChild); setStatus("Task complete ✅"); runNext(); }
+    function fail(){ setStatus("Task failed"); queue.shift(); if(queueEl.firstChild) queueEl.removeChild(queueEl.firstChild); runNext(); }
+  }
+
+  // Buttons
+  document.getElementById('btnStartDay').addEventListener('click', ()=>{
+    setStatus("Day started. Clients arriving...");
+    popDialogue("Haley: Phones are ringing! 📞");
+  });
+  document.getElementById('btnQueue1').addEventListener('click', ()=>{
+    const c = {...clientTemplates[0]}; doClientFlow(c,'M');
+  });
+  document.getElementById('btnQueue2').addEventListener('click', ()=>{
+    const c = {...clientTemplates[1]}; doClientFlow(c,'J');
+  });
+  document.getElementById('btnClear').addEventListener('click', ()=>{ clearQueue(); });
+  document.getElementById('btnStop').addEventListener('click', ()=>{ clearQueue(); setStatus("Stopped."); });
+  document.getElementById('btnEndDay').addEventListener('click', ()=>{
+    // Show summary + save
+    sumDay.textContent = state.day;
+    sumClients.textContent = clientsServed;
+    sumEvents.textContent = eventsTriggered;
+    sumCash.textContent = state.cash;
+    sumXp.textContent = state.xp;
+    modal.style.display='flex';
+    Save.save(state);
+  });
+  document.getElementById('btnCloseSummary').addEventListener('click', ()=> modal.style.display='none');
+  document.getElementById('btnNextDay').addEventListener('click', ()=>{
+    state.day += 1; dayNoEl.textContent=state.day; sumDay.textContent=state.day;
+    clientsServed=0; eventsTriggered=0;
+    modal.style.display='none';
+    setStatus("New day! Clients will love the fresh cuts.");
+    Save.save(state);
+  });
+
+  // Tap to move (Madison by default)
+  tiles.forEach(t=>{
+    t.addEventListener('click', ()=>{
+      const x=+t.dataset.x, y=+t.dataset.y; if(!isWalk(x,y)) return;
+      move('M', x, y, ()=>{});
+    });
+  });
+
+  setStatus("Tap Start Day, then queue Client 1 and Client 2 for the full flow.");
+})();</script>
+</body>
+</html>
